@@ -94,6 +94,20 @@ jobs:
           ninja -C libdrm-build install
           find deps -type f | sort
 
+      - name: Patch Mesa DRI link (keep exported glapi TLS symbols with lld)
+        run: |
+          set -eux
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('src/gallium/targets/dri/meson.build')
+          s = p.read_text()
+          needle = "gallium_dri_ld_args = [cc.get_supported_link_arguments('-Wl,--default-symver')]\n"
+          assert needle in s, 'meson needle not found'
+          add = needle + "gallium_dri_ld_args += ['-Wl,--undefined=_mesa_glapi_tls_Context', '-Wl,--undefined=_mesa_glapi_tls_Dispatch']\n"
+          p.write_text(s.replace(needle, add, 1))
+          PY
+          grep -n "gallium_dri_ld_args" src/gallium/targets/dri/meson.build | head
+
       - name: Configure & build Mesa (Android arm64, freedreno KGSL)
         run: |
           set -eux
