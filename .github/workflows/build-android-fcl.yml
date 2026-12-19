@@ -21,7 +21,7 @@ jobs:
           set -eux
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential meson ninja-build pkg-config ca-certificates curl unzip zip xz-utils \
+            build-essential meson ninja-build pkg-config ca-certificates curl unzip zip xz-utils patchelf \
             python3 python3-pip python3-mako python3-yaml python3-setuptools \
             bison flex
           python3 -m pip install --break-system-packages --upgrade "meson>=1.8"
@@ -189,6 +189,12 @@ jobs:
           mkdir -p stage-android/usr/local/lib
           "$TC/aarch64-linux-android27-clang" -shared -fPIC -O2 -Wl,-soname,libglxshim.so \
             -o stage-android/usr/local/lib/libglxshim.so fcl-plugin/glxshim.c -ldl -llog
+          # Android 10+ bionic export; make it a direct dependency of libEGL so it is in
+          # libEGL's local symbol lookup group even on Android 8.1 linked namespaces.
+          "$TC/aarch64-linux-android27-clang" -shared -fPIC -O2 -Wl,-soname,libkgslcompat.so \
+            -o stage-android/usr/local/lib/libkgslcompat.so fcl-plugin/android_compat.c
+          patchelf --add-needed libkgslcompat.so stage-android/usr/local/lib/libEGL.so
+          patchelf --print-needed stage-android/usr/local/lib/libEGL.so
 
       - name: Build FCL RendererPlugin v2 APK
         run: |
