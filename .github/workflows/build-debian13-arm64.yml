@@ -1,0 +1,76 @@
+name: build-debian13-arm64
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # arm64 GitHub-hosted runner (free for public repositories)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build inside debian:trixie (arm64)
+        run: |
+          set -eux
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/src -w /src \
+            -e DEBIAN_FRONTEND=noninteractive \
+            debian:trixie bash -euxc '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential meson ninja-build pkg-config ca-certificates \
+                python3 python3-pip python3-mako python3-yaml python3-setuptools \
+                bison flex \
+                libdrm-dev libexpat1-dev zlib1g-dev libzstd-dev libffi-dev \
+                libx11-dev libxext-dev libxfixes-dev libx11-xcb-dev \
+                libxcb1-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-glx0-dev \
+                libxcb-present-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev \
+                libxshmfence-dev libxrandr-dev
+              # Mesa 27 needs meson >= 1.7; make sure we have a recent one
+              python3 -m pip install --break-system-packages --upgrade "meson>=1.8"
+              meson --version
+
+              meson setup build \
+                --prefix=/usr/local \
+                --libdir=/usr/local/lib/aarch64-linux-gnu \
+                --buildtype=release \
+                -Dfreedreno-kmds=kgsl \
+                -Dgallium-drivers=freedreno \
+                -Dvulkan-drivers= \
+                -Dplatforms=x11 \
+                -Dglx=dri \
+                -Degl=enabled \
+                -Dgles2=enabled \
+                -Dgles1=disabled \
+                -Dopengl=true \
+                -Dgbm=disabled \
+                -Dglvnd=disabled \
+                -Dllvm=disabled \
+                -Dlibunwind=disabled \
+                -Dzstd=disabled \
+                -Ddisplay-info=disabled \
+                -Dselinux=false \
+                -Dgallium-rusticl=false \
+                -Dbuild-tests=false \
+                -Dtools=
+
+              ninja -C build
+              DESTDIR="$PWD/stage" ninja -C build install
+
+              mkdir -p dist
+              tar --owner=0 --group=0 -C stage -czf \
+                dist/mesa-kgsl-4.9-debian13-arm64.tar.gz .
+              echo "=== staged files ==="
+              ( cd stage && find . -type f -o -type l | sort )
+              ls -l dist
+            '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesa-kgsl-4.9-debian13-arm64
+          path: dist/mesa-kgsl-4.9-debian13-arm64.tar.gz
+          if-no-files-found: error
