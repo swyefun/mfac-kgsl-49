@@ -84,7 +84,8 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 \
             "https://gitlab.freedesktop.org/mesa/drm/-/archive/libdrm-2.4.133/drm-libdrm-2.4.133.tar.bz2" -o /tmp/libdrm.tar.bz2
           tar -xf /tmp/libdrm.tar.bz2
-          meson setup libdrm-build drm-libdrm-2.4.133 \
+          mv libdrm-libdrm-2.4.133-* libdrm-src
+          meson setup libdrm-build libdrm-src \
             --cross-file android-aarch64.ini \
             --prefix="$PWD/deps" --libdir=lib \
             --default-library=static --buildtype=release \
