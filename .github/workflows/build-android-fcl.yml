@@ -105,8 +105,13 @@ jobs:
           assert needle in s, 'meson needle not found'
           add = needle + "gallium_dri_ld_args += ['-Wl,--undefined=_mesa_glapi_tls_Context', '-Wl,--undefined=_mesa_glapi_tls_Dispatch']\n"
           p.write_text(s.replace(needle, add, 1))
+          g = Path('src/mesa/glapi/shared-glapi/meson.build')
+          gs = g.read_text()
+          assert "gnu_symbol_visibility : 'hidden'," in gs
+          g.write_text(gs.replace("gnu_symbol_visibility : 'hidden',", "# non-glvnd DRI exports these via dri.sym; keep default visibility so lld keeps TLS symbols", 1))
           PY
           grep -n "gallium_dri_ld_args" src/gallium/targets/dri/meson.build | head
+          grep -n "visible\|glapi" src/mesa/glapi/shared-glapi/meson.build | head
 
       - name: Configure & build Mesa (Android arm64, freedreno KGSL)
         run: |
