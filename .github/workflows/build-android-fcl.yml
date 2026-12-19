@@ -60,11 +60,14 @@ jobs:
           [binaries]
           ar = '$TC/llvm-ar'
           c = '$TC/aarch64-linux-android27-clang'
-          cpp = ['$TC/aarch64-linux-android27-clang++', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-static-libstdc++']
+          cpp = ['$TC/aarch64-linux-android27-clang++', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']
           strip = '$TC/llvm-strip'
           pkgconfig = 'pkg-config'
           c_ld = 'lld'
           cpp_ld = 'lld'
+
+          [built-in options]
+          cpp_link_args = ['-static-libstdc++']
 
           [host_machine]
           system = 'android'
