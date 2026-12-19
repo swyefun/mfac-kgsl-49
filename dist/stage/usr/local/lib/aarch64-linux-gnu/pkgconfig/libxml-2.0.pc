@@ -1,0 +1,13 @@
+prefix=/usr/local
+includedir=${prefix}/include
+libdir=${prefix}/lib/aarch64-linux-gnu
+
+modules=1
+
+Name: libXML
+Description: libXML library version2.
+Version: 2.11.6
+Requires.private: zlib >=  1.2.3
+Libs: -L${libdir} -lxml2
+Libs.private: -lm -pthread
+Cflags: -I${includedir}/libxml2

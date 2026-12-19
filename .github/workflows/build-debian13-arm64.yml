@@ -36,6 +36,7 @@ jobs:
               meson --version
 
               meson setup build \
+                --wrap-mode=nofallback \
                 --prefix=/usr/local \
                 --libdir=/usr/local/lib/aarch64-linux-gnu \
                 --buildtype=release \

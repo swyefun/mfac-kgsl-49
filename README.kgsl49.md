@@ -41,4 +41,11 @@ es2_info                             # expect GL_RENDERER -> FD505
 Notes:
 - Only Freedreno Gallium GL/GLES (a5xx); no Turnip/Vulkan or Zink.
 - `dri/freedreno_dri.so` is under `/usr/local/lib/aarch64-linux-gnu/dri/`.
+- Runtime deps (all standard Debian 13 packages): `libdrm2 libexpat1 zlib1g
+  libstdc++6 libgcc-s1 libx11-6 libx11-xcb1 libxcb1 libxcb-randr0
+  libxcb-xfixes0 libxcb-shm0 libxcb-dri3-0 libxcb-present0 libxcb-sync1`.
+  (`libEGL` links X11 because the build enables the x11 platform; the
+  surfaceless/device EGL platforms are included in the same library.)
+- `--wrap-mode=nofallback` keeps meson from pulling libxml2/libarchive wrap
+  subprojects (freedreno decode tools are not needed).
 - Use `DMD_VA_LOG=1 MESA_DEBUG=1` for ioctl-level logs if loading fails.
