@@ -10,8 +10,11 @@
  */
 extern int __system_property_get(const char *name, char *value);
 
+/* Use an asm label: NDK r27 system headers also declare this as a static
+ * inline function, which would clash with the C identifier below. */
+extern int fclfd_android_get_device_api_level(void) __asm__("android_get_device_api_level");
 __attribute__((visibility("default"), used))
-int android_get_device_api_level(void)
+int fclfd_android_get_device_api_level(void)
 {
     char value[92] = {0};
     int api = 0;
