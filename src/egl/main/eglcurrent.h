@@ -65,8 +65,12 @@ struct _egl_thread_info {
 static inline EGLBoolean
 _eglIsApiValid(EGLenum api)
 {
-#if HAVE_OPENGL && !defined(HAVE_ANDROID_PLATFORM)
-   /* OpenGL is not a valid/supported API on Android */
+#if HAVE_OPENGL
+   /* Mesa normally hides desktop OpenGL on Android (HAVE_ANDROID_PLATFORM).
+    * Fold Craft Launcher, however, explicitly binds EGL_OPENGL_API for
+    * renderers named "opengles3_desktopgl*" and requests a compatibility
+    * context, then loads desktop GL entry points through eglGetProcAddress.
+    * This build includes the freedreno Gallium GL frontend, so allow it. */
    if (api == EGL_OPENGL_API)
       return true;
 #endif
