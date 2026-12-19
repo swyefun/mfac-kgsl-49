@@ -119,6 +119,30 @@ jobs:
           gs = g.read_text()
           assert "gnu_symbol_visibility : 'hidden'," in gs
           g.write_text(gs.replace("gnu_symbol_visibility : 'hidden',", "# non-glvnd DRI exports these; keep default visibility for emutls symbols", 1))
+          pa = Path('src/egl/drivers/dri2/platform_android.c')
+          pas = pa.read_text()
+          anchor = ("static EGLBoolean\n"
+                    "droid_open_device(struct _egl_display *disp, bool swrast)\n"
+                    "{\n"
+                    "#define MAX_DRM_DEVICES 64\n"
+                    "   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);\n"
+                    "   struct _egl_device *dev_list = _eglGlobal.DeviceList;\n"
+                    "   drmDevicePtr device;\n")
+          assert anchor in pas, 'platform_android anchor not found'
+          injection = anchor + ("   /* mesa-for-android-container KGSL: Android devices expose the Adreno GPU\n"
+                                "    * through /dev/kgsl-3d0 instead of a usable DRM render node. */\n"
+                                "   if (disp->Options.Kgsl && !swrast) {\n"
+                                "      dri2_dpy->fd_render_gpu = loader_open_device(\"/dev/kgsl-3d0\");\n"
+                                "      if (dri2_dpy->fd_render_gpu >= 0) {\n"
+                                "         if (droid_probe_device(disp, false))\n"
+                                "            return EGL_TRUE;\n"
+                                "         _eglLog(_EGL_WARNING, \"DRI2: failed to probe KGSL device\");\n"
+                                "         close(dri2_dpy->fd_render_gpu);\n"
+                                "         dri2_dpy->fd_render_gpu = -1;\n"
+                                "      }\n"
+                                "      return EGL_FALSE;\n"
+                                "   }\n")
+          pa.write_text(pas.replace(anchor, injection, 1))
           PY
           sed -n 1,14p src/gallium/targets/dri/dri.sym.in
           grep -n "gallium_dri_ld_args" src/gallium/targets/dri/meson.build | head
@@ -160,6 +184,17 @@ jobs:
           ninja -C build-android
           rm -rf stage-android
           DESTDIR="$PWD/stage-android" ninja -C build-android install
+          TC=/opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin
+          mkdir -p stage-android/usr/local/lib
+          "$TC/aarch64-linux-android27-clang" -shared -fPIC -O2 -Wl,-soname,libglxshim.so \
+            -o stage-android/usr/local/lib/libglxshim.so fcl-plugin/glxshim.c -ldl
+
+      - name: Build FCL RendererPlugin v2 APK
+        run: |
+          set -eux
+          mkdir -p dist
+          ANDROID_NDK=/opt/android-ndk-r27c bash fcl-plugin/build-apk.sh \
+            stage-android/usr/local/lib dist stage-android/usr/local/lib/libglxshim.so
 
       - name: Diagnose glapi symbols on failure
         if: failure()
@@ -190,4 +225,10 @@ jobs:
         with:
           name: mesa-kgsl-4.9-android27-arm64
           path: dist/mesa-kgsl-4.9-android27-arm64.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fcl-mesa-freedreno-plugin-apk
+          path: dist/fcl-mesa-freedreno-plugin.apk
           if-no-files-found: error
