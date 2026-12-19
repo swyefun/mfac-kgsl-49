@@ -31,7 +31,7 @@ jobs:
                 libxcb-present-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev \
                 libxshmfence-dev libxrandr-dev libxxf86vm-dev \
                 libxrender-dev libxcb-keysyms1-dev \
-                llvm-dev
+                llvm-dev libglvnd-dev
               # Mesa 27 needs meson >= 1.7; make sure we have a recent one
               python3 -m pip install --break-system-packages --upgrade "meson>=1.8"
               meson --version
@@ -51,7 +51,7 @@ jobs:
                 -Dgles1=disabled \
                 -Dopengl=true \
                 -Dgbm=disabled \
-                -Dglvnd=disabled \
+                -Dglvnd=enabled \
                 -Dllvm=enabled \
                 -Dlibunwind=disabled \
                 -Dzstd=disabled \
