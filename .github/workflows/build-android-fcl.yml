@@ -1,0 +1,136 @@
+name: build-android-fcl
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/build-android-fcl.yml'
+      - 'src/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host tooling
+        run: |
+          set -eux
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential meson ninja-build pkg-config ca-certificates curl unzip zip xz-utils \
+            python3 python3-pip python3-mako python3-yaml python3-setuptools \
+            bison flex
+          python3 -m pip install --break-system-packages --upgrade "meson>=1.8"
+          meson --version
+
+      - name: Fetch Android NDK r27c
+        run: |
+          set -eux
+          if [ ! -d /opt/android-ndk-r27c ]; then
+            curl -fsSL https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o /tmp/ndk.zip
+            sudo unzip -q /tmp/ndk.zip -d /opt
+            rm -f /tmp/ndk.zip
+          fi
+          /opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android27-clang --version
+
+      - name: Write meson cross file
+        run: |
+          set -eux
+          NDK=/opt/android-ndk-r27c
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          cat > android-aarch64.ini <<EOF
+          [binaries]
+          ar = '$TC/llvm-ar'
+          c = '$TC/aarch64-linux-android27-clang'
+          cpp = ['$TC/aarch64-linux-android27-clang++', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-static-libstdc++']
+          strip = '$TC/llvm-strip'
+          c_ld = 'lld'
+          cpp_ld = 'lld'
+
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'armv8'
+          endian = 'little'
+          EOF
+          cat android-aarch64.ini
+
+      - name: Build static libdrm for Android arm64
+        run: |
+          set -eux
+          export PKG_CONFIG_LIBDIR="$PWD/deps/lib/pkgconfig"
+          curl -fsSL https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz -o /tmp/libdrm.tar.xz
+          tar -xJf /tmp/libdrm.tar.xz
+          meson setup libdrm-build libdrm-2.4.133 \
+            --cross-file android-aarch64.ini \
+            --prefix="$PWD/deps" --libdir=lib \
+            --default-library=static --buildtype=release \
+            -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled \
+            -Dvmwgfx=disabled -Dfreedreno=disabled -Dvc4=disabled -Detnaviv=disabled \
+            -Dtests=false -Dman-pages=disabled -Dcairo-tests=disabled -Dvalgrind=disabled -Dudev=false
+          ninja -C libdrm-build
+          ninja -C libdrm-build install
+          find deps -type f | sort
+
+      - name: Configure & build Mesa (Android arm64, freedreno KGSL)
+        run: |
+          set -eux
+          export PKG_CONFIG_LIBDIR="$PWD/deps/lib/pkgconfig"
+          meson setup build-android . \
+            --cross-file android-aarch64.ini \
+            --wrap-mode=nofallback \
+            --prefix=/usr/local --libdir=lib \
+            --buildtype=release \
+            -Dplatforms=android \
+            -Dplatform-sdk-version=27 \
+            -Dandroid-stub=true \
+            -Dandroid-libbacktrace=disabled \
+            -Dandroid-libperfetto=disabled \
+            -Dfreedreno-kmds=kgsl \
+            -Dgallium-drivers=freedreno \
+            -Dvulkan-drivers= \
+            -Dglx=disabled \
+            -Degl=enabled \
+            -Dgles2=enabled \
+            -Dgles1=disabled \
+            -Dopengl=true \
+            -Dgbm=disabled \
+            -Dglvnd=disabled \
+            -Dllvm=disabled \
+            -Dlibunwind=disabled \
+            -Dzstd=disabled \
+            -Dzlib=disabled \
+            -Dexpat=disabled \
+            -Dxmlconfig=disabled \
+            -Ddisplay-info=disabled \
+            -Dselinux=false \
+            -Dgallium-rusticl=false \
+            -Dbuild-tests=false \
+            -Dtools= \
+            -Dallow-kcmp=disabled
+          ninja -C build-android
+          rm -rf stage-android
+          DESTDIR="$PWD/stage-android" ninja -C build-android install
+
+      - name: Collect and inspect outputs
+        run: |
+          set -eux
+          mkdir -p dist
+          echo "=== staged files ==="
+          ( cd stage-android && find . \( -type f -o -type l \) | sort )
+          echo "=== ELF NEEDED ==="
+          find stage-android -type f -name '*.so*' | sort | while read f; do
+            echo "--- $f"
+            /opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$f" | grep -E 'NEEDED|SONAME' || true
+          done
+          tar --owner=0 --group=0 -C stage-android -czf dist/mesa-kgsl-4.9-android27-arm64.tar.gz .
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesa-kgsl-4.9-android27-arm64
+          path: dist/mesa-kgsl-4.9-android27-arm64.tar.gz
+          if-no-files-found: error
