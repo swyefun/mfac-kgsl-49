@@ -187,7 +187,7 @@ jobs:
           TC=/opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin
           mkdir -p stage-android/usr/local/lib
           "$TC/aarch64-linux-android27-clang" -shared -fPIC -O2 -Wl,-soname,libglxshim.so \
-            -o stage-android/usr/local/lib/libglxshim.so fcl-plugin/glxshim.c -ldl
+            -o stage-android/usr/local/lib/libglxshim.so fcl-plugin/glxshim.c -ldl -llog
 
       - name: Build FCL RendererPlugin v2 APK
         run: |

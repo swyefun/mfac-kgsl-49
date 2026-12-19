@@ -51,6 +51,9 @@ mkdir -p "$WORK/res" "$WORK/pkg/lib/arm64-v8a" "$OUT_DIR"
 for lib in libEGL.so libGLESv2.so libgallium_dri.so; do
   cp "$STAGE_LIB/$lib" "$WORK/pkg/lib/arm64-v8a/$lib"
 done
+# API 29+ bionic export needed by some libraries in the FCL launch path on Android 8.1
+"$TC/aarch64-linux-android27-clang" -shared -fPIC -O2 -Wl,-soname,libkgslcompat.so \
+  -o "$WORK/pkg/lib/arm64-v8a/libkgslcompat.so" "$ROOT/android_compat.c"
 if [ -n "$GLXSHIM" ]; then
   cp "$GLXSHIM" "$WORK/pkg/lib/arm64-v8a/libglxshim.so"
 else
