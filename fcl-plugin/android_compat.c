@@ -1,21 +1,24 @@
 /*
  * Compatibility export for older Android releases.
  *
- * android_get_device_api_level() is only exported by bionic from Android 10
- * (API 29) onwards.  Some of the libraries involved in the FCL launch path
- * reference it directly, so provide an implementation that reads the SDK
- * level from the system property when the preloaded library does not have
- * it.  Loaded first via dlopenLibPaths with RTLD_GLOBAL by FCL.
+ * On Android 10+ (API 29) bionic exports android_get_device_api_level().
+ * NDK r27 provides an inline version for older API levels when using
+ * <android/api-level.h>, but libraries built with a newer API level can
+ * still carry an undefined dynamic reference to it.  Preloaded with
+ * RTLD_GLOBAL by FCL before Mesa's libEGL.so, this shared object provides
+ * an out-of-line export without pulling in the bionic inline header.
  */
-#include <stdlib.h>
-#include <sys/system_properties.h>
+extern int __system_property_get(const char *name, char *value);
 
 __attribute__((visibility("default"), used))
 int android_get_device_api_level(void)
 {
-    char value[PROP_VALUE_MAX];
-    int len = __system_property_get("ro.build.version.sdk", value);
-    if (len > 0)
-        return atoi(value);
-    return 27;
+    char value[92] = {0};
+    int api = 0;
+
+    if (__system_property_get("ro.build.version.sdk", value) < 1)
+        return 27;
+    for (char *p = value; *p >= '0' && *p <= '9'; p++)
+        api = api * 10 + (*p - '0');
+    return api > 0 ? api : 27;
 }
