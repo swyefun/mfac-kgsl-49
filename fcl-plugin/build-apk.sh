@@ -48,13 +48,13 @@ mkdir -p "$WORK/res" "$WORK/pkg/lib/arm64-v8a" "$OUT_DIR"
   -R "$WORK/res.zip" \
   --auto-add-overlay
 
-for lib in libEGL.so libGLESv2.so libgallium_dri.so libkgslcompat.so; do
+for lib in libEGL_fclfd.so libGLESv2_fclfd.so libgallium_dri.so libkgslcompat.so; do
   cp "$STAGE_LIB/$lib" "$WORK/pkg/lib/arm64-v8a/$lib"
 done
 if [ -n "$GLXSHIM" ]; then
-  cp "$GLXSHIM" "$WORK/pkg/lib/arm64-v8a/libglxshim.so"
+  cp "$GLXSHIM" "$WORK/pkg/lib/arm64-v8a/libglxshim_fclfd.so"
 else
-  cp "$ROOT/libglxshim.so" "$WORK/pkg/lib/arm64-v8a/libglxshim.so"
+  cp "$ROOT/libglxshim_fclfd.so" "$WORK/pkg/lib/arm64-v8a/libglxshim_fclfd.so"
 fi
 
 for lib in "$WORK"/pkg/lib/arm64-v8a/*.so; do

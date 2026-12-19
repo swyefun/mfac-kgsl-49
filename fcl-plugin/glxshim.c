@@ -34,7 +34,7 @@ static getproc_t resolve_egl_getproc(void)
                             "plugin path has no slash: %s", info.dli_fname);
         return NULL;
     }
-    static const char libname[] = "libEGL.so";
+    static const char libname[] = "libEGL_fclfd.so";
     if ((size_t)(slash + 1 - path) + sizeof(libname) > sizeof(path)) {
         __android_log_print(ANDROID_LOG_ERROR, "glxshim",
                             "sibling path too long: %s", info.dli_fname);
