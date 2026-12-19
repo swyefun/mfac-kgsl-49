@@ -56,7 +56,9 @@ batch_draw_tracking_for_dirty_bits(struct fd_batch *batch) assert_dt
    unsigned buffers = 0, restore_buffers = 0;
 
    if (dirty & (FD_DIRTY_FRAMEBUFFER | FD_DIRTY_ZSA)) {
-      if (fd_depth_enabled(ctx)) {
+      const bool has_zsbuf = pfb->zsbuf.texture != NULL;
+
+      if (has_zsbuf && fd_depth_enabled(ctx)) {
          if (fd_resource(pfb->zsbuf.texture)->valid) {
             restore_buffers |= FD_BUFFER_DEPTH;
             /* storing packed d/s depth also stores stencil, so we need
@@ -76,7 +78,7 @@ batch_draw_tracking_for_dirty_bits(struct fd_batch *batch) assert_dt
          }
       }
 
-      if (fd_stencil_enabled(ctx)) {
+      if (has_zsbuf && fd_stencil_enabled(ctx)) {
          struct fd_resource *zbuf = fd_resource(pfb->zsbuf.texture);
          struct fd_resource *sbuf = zbuf;
 
