@@ -54,6 +54,9 @@ static getproc_t resolve_egl_getproc(void)
     if (!g_egl_getproc)
         __android_log_print(ANDROID_LOG_ERROR, "glxshim",
                             "dlsym(eglGetProcAddress) failed: %s", dlerror());
+    else
+        __android_log_print(ANDROID_LOG_INFO, "glxshim",
+                            "loaded %s, eglGetProcAddress=%p", path, g_egl_getproc);
     return g_egl_getproc;
 }
 
