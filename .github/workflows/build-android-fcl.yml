@@ -94,25 +94,32 @@ jobs:
           ninja -C libdrm-build install
           find deps -type f | sort
 
-      - name: Patch Mesa DRI link (keep exported glapi TLS symbols with lld)
+      - name: Patch Mesa DRI link for NDK emulated TLS (emutls) glapi symbols
         run: |
           set -eux
           python3 - <<'PY'
           from pathlib import Path
+          sym = Path('src/gallium/targets/dri/dri.sym.in')
+          ss = sym.read_text()
+          a = "                _mesa_glapi_tls_Context;\n"
+          b = "                _mesa_glapi_tls_Dispatch;\n"
+          assert a in ss and b in ss
+          ss = ss.replace(a, a + "                __emutls_v__mesa_glapi_tls_Context;\n", 1)
+          ss = ss.replace(b, b + "                __emutls_v__mesa_glapi_tls_Dispatch;\n", 1)
+          sym.write_text(ss)
           p = Path('src/gallium/targets/dri/meson.build')
           s = p.read_text()
           needle = "gallium_dri_ld_args = [cc.get_supported_link_arguments('-Wl,--default-symver')]\n"
           assert needle in s, 'meson needle not found'
-          add = needle + "gallium_dri_ld_args += ['-Wl,--undefined=_mesa_glapi_tls_Context', '-Wl,--undefined=_mesa_glapi_tls_Dispatch']\n"
+          add = needle + "gallium_dri_ld_args += ['-Wl,--undefined=__emutls_v__mesa_glapi_tls_Context', '-Wl,--undefined=__emutls_v__mesa_glapi_tls_Dispatch']\n"
           p.write_text(s.replace(needle, add, 1))
           g = Path('src/mesa/glapi/shared-glapi/meson.build')
           gs = g.read_text()
           assert "gnu_symbol_visibility : 'hidden'," in gs
-          g.write_text(gs.replace("gnu_symbol_visibility : 'hidden',", "# non-glvnd DRI exports these via dri.sym; keep default visibility so lld keeps TLS symbols", 1))
+          g.write_text(gs.replace("gnu_symbol_visibility : 'hidden',", "# non-glvnd DRI exports these; keep default visibility for emutls symbols", 1))
           PY
+          sed -n 1,14p src/gallium/targets/dri/dri.sym.in
           grep -n "gallium_dri_ld_args" src/gallium/targets/dri/meson.build | head
-          grep -n "visible\|glapi" src/mesa/glapi/shared-glapi/meson.build | head
-
       - name: Configure & build Mesa (Android arm64, freedreno KGSL)
         run: |
           set -eux
