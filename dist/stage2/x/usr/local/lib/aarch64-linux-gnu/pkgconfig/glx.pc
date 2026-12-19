@@ -1,0 +1,13 @@
+prefix=/usr/local
+includedir=${prefix}/include
+libdir=${prefix}/lib/aarch64-linux-gnu
+
+glx_tls=yes
+
+Name: glx
+Description: Mesa GLX Library
+Version: 27.0.0-devel
+Requires.private: x11, xext, xfixes, x11-xcb, xcb, xcb-glx >=  1.8.1, xcb-dri2 >=  1.8, xxf86vm, libdrm >=  2.4.75
+Libs: -L${libdir} -lGL
+Libs.private: -lpthread -pthread -lm
+Cflags: -I${includedir}

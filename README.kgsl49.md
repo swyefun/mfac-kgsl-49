@@ -39,7 +39,11 @@ es2_info                             # expect GL_RENDERER -> FD505
 ```
 
 Notes:
-- Only Freedreno Gallium GL/GLES (a5xx); no Turnip/Vulkan or Zink.
+- Gallium drivers: freedreno (KGSL, a5xx) + llvmpipe (software fallback, so
+  KWin/X11 can fall back instead of failing). No Turnip/Vulkan/Zink.
+- Freedreno KGSL backend includes lfdevs KGSL-EGLDevice support
+  (EGL_EXT_platform_device enumerates /dev/kgsl-3d0) and X11 DRI3 Present
+  wait-fence bridge.
 - `dri/freedreno_dri.so` is under `/usr/local/lib/aarch64-linux-gnu/dri/`.
 - Runtime deps (all standard Debian 13 packages): `libdrm2 libexpat1 zlib1g
   libstdc++6 libgcc-s1 libx11-6 libx11-xcb1 libxcb1 libxcb-randr0
