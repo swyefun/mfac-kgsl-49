@@ -33,6 +33,7 @@
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "util/libdrm.h"
 #include <sys/system_properties.h>
 #include <drm-uapi/drm_fourcc.h>
@@ -41,6 +42,7 @@
 
 #include "util/compiler.h"
 #include "util/libsync.h"
+#include "util/log.h"
 #include "util/os_file.h"
 
 #include "main/glconfig.h"
@@ -83,17 +85,34 @@ droid_create_image_from_native_buffer(struct _egl_display *disp,
    struct dri_image *img = NULL;
 
    if (u_gralloc_get_buffer_basic_info(dri2_dpy->gralloc, &gr_handle,
-                                       &buf_info))
+                                       &buf_info)) {
+      mesa_loge("FCLFD: gralloc basic_info failed fmt=%#x %ux%u stride=%u "
+                "numFds=%d numInts=%d", buf->format, buf->width, buf->height,
+                buf->stride, buf->handle ? buf->handle->numFds : -1,
+                buf->handle ? buf->handle->numInts : -1);
       return NULL;
+   }
+
+   if (getenv("DMD_VA_LOG"))
+      mesa_loge("FCLFD: buffer fmt=%#x %ux%u stride=%u -> fourcc=%#x "
+                "modifier=%#llx planes=%d s0=%d fd0=%d off0=%d", buf->format,
+                buf->width, buf->height, buf->stride, buf_info.drm_fourcc,
+                (unsigned long long)buf_info.modifier, buf_info.num_planes,
+                buf_info.strides[0], buf_info.fds[0], buf_info.offsets[0]);
 
    if (u_gralloc_get_buffer_color_info(dri2_dpy->gralloc, &gr_handle,
-                                       &color_info))
+                                       &color_info)) {
+      mesa_loge("FCLFD: gralloc color_info failed fmt=%#x", buf->format);
       return NULL;
+   }
 
    img = droid_create_image_from_buffer_info(dri2_dpy, buf->width, buf->height,
                                              &buf_info, &color_info, priv);
 
    if (!img) {
+      if (getenv("DMD_VA_LOG"))
+         mesa_loge("FCLFD: dma-buf import failed with modifier %#llx, "
+                   "retrying as INVALID", (unsigned long long)buf_info.modifier);
       /* If dri driver is gallium virgl, real modifier info queried back from
        * CrOS info (and potentially mapper metadata if integrated later) cannot
        * get resolved and the buffer import will fail. Thus the fallback
@@ -104,6 +123,11 @@ droid_create_image_from_native_buffer(struct _egl_display *disp,
       img = droid_create_image_from_buffer_info(
          dri2_dpy, buf->width, buf->height, &buf_info, &color_info, priv);
    }
+
+   if (!img && getenv("DMD_VA_LOG"))
+      mesa_loge("FCLFD: dma-buf import failed completely fmt=%#x %ux%u "
+                "stride=%u fourcc=%#x", buf->format, buf->width, buf->height,
+                buf->stride, buf_info.drm_fourcc);
 
    return img;
 }

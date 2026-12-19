@@ -58,6 +58,16 @@ fallback_gralloc_get_yuv_info(struct u_gralloc *gralloc,
       return -EINVAL;
 
    if (!gr_mod || !gr_mod->lock_ycbcr) {
+      /* hw_get_module() is stubbed out on KGSL/FCL builds, so there is no
+       * gralloc module to ask whether an opaque IMPLEMENTATION_DEFINED
+       * allocation is YUV or RGB. FCL/SurfaceView uses HW_RENDER usage, so
+       * fall through to the RGB path (XBGR8888) like upstream does when
+       * lock_ycbcr fails on an RGB buffer. */
+      if (hnd->hal_format == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED) {
+         mesa_logi("gralloc module unavailable, treating "
+                   "IMPLEMENTATION_DEFINED buffer as RGB");
+         return -EAGAIN;
+      }
       return -EINVAL;
    }
 
@@ -106,8 +116,11 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
    int drm_fourcc = 0;
    int stride = 0;
 
-   if (hnd->handle->numFds == 0)
+   if (hnd->handle->numFds == 0) {
+      mesa_loge("gralloc handle has no dma-buf fd (format=%#x)",
+                hnd->hal_format);
       return -EINVAL;
+   }
 
    if (is_hal_format_yuv(hnd->hal_format)) {
       int ret = fallback_gralloc_get_yuv_info(gralloc, hnd, out);

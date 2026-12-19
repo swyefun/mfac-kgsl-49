@@ -731,14 +731,17 @@ dri_create_image_from_winsys(struct dri_screen *screen,
    }
 
    if (!tex_usage) {
+      mesa_loge("FCLFD: import format/modifier unsupported fmt=%s modifier=%#"
+                PRIx64 " %ux%u", util_format_short_name(map->pipe_format),
+                modifier, width, height);
       *error = __DRI_IMAGE_ERROR_BAD_MATCH;
       return NULL;
    }
 
    if (getenv("DMD_VA_LOG"))
-      fprintf(stderr, "tva-dri import selected map=%s usage=%#x lowered=%d planes=%u\n",
-              util_format_short_name(map->pipe_format), tex_usage,
-              use_lowered, format_planes);
+      mesa_loge("FCLFD: import selected fmt=%s usage=%#x planes=%u",
+                util_format_short_name(map->pipe_format), tex_usage,
+                format_planes);
 
    img = CALLOC_STRUCT(dri_image);
    if (!img) {
@@ -800,11 +803,13 @@ dri_create_image_from_winsys(struct dri_screen *screen,
                &templ, &whandle[use_lowered ? map->planes[i].buffer_index : i],
                handle_usage);
       if (!tex) {
-         if (getenv("DMD_VA_LOG"))
-            fprintf(stderr, "tva-dri import resource failed plane=%d fmt=%s %ux%u stride=%u offset=%u\n",
-                    i, util_format_short_name(templ.format), templ.width0,
-                    templ.height0, whandle[use_lowered ? map->planes[i].buffer_index : i].stride,
-                    whandle[use_lowered ? map->planes[i].buffer_index : i].offset);
+         mesa_loge("FCLFD: resource_from_handle failed plane=%d fmt=%s %ux%u "
+                   "stride=%u offset=%u modifier=%#" PRIx64,
+                   i, util_format_short_name(templ.format), templ.width0,
+                   templ.height0,
+                   whandle[use_lowered ? map->planes[i].buffer_index : i].stride,
+                   whandle[use_lowered ? map->planes[i].buffer_index : i].offset,
+                   modifier);
          pipe_resource_reference(&img->texture, NULL);
          FREE(img);
          *error = __DRI_IMAGE_ERROR_BAD_ALLOC;
@@ -1444,6 +1449,7 @@ dri2_from_dma_bufs(struct dri_screen *screen,
               map ? util_format_short_name(map->pipe_format) : "none");
 
    if (!screen->dmabuf_import) {
+      mesa_loge("FCLFD: screen->dmabuf_import is false");
       if (error)
          *error = __DRI_IMAGE_ERROR_BAD_PARAMETER;
       return NULL;
@@ -1464,17 +1470,16 @@ dri2_from_dma_bufs(struct dri_screen *screen,
    const int expected_num_fds =
       map ? dri2_get_modifier_num_planes(screen, modifier, map->dri_fourcc) : 0;
    if (expected_num_fds == 0) {
-      if (getenv("DMD_VA_LOG"))
-         fprintf(stderr, "tva-dri from_dma_bufs reject map=%p expected_fds=%d\n",
-                 (void *)map, expected_num_fds);
+      mesa_loge("FCLFD: from_dma_bufs reject fourcc=%#x map=%s modifier=%#"
+                PRIx64, fourcc, map ? "yes" : "none", modifier);
       err = __DRI_IMAGE_ERROR_BAD_MATCH;
       goto exit;
    }
 
    if (num_fds != expected_num_fds) {
-      if (getenv("DMD_VA_LOG"))
-         fprintf(stderr, "tva-dri from_dma_bufs reject fd count=%d expected=%d\n",
-                 num_fds, expected_num_fds);
+      mesa_loge("FCLFD: from_dma_bufs reject fd count=%d expected=%d "
+                "fourcc=%#x modifier=%#" PRIx64, num_fds, expected_num_fds,
+                fourcc, modifier);
       err = __DRI_IMAGE_ERROR_BAD_MATCH;
       goto exit;
    }
@@ -1484,6 +1489,7 @@ dri2_from_dma_bufs(struct dri_screen *screen,
 
    for (int i = 0; i < num_fds; i++) {
       if (fds[i] < 0) {
+         mesa_loge("FCLFD: from_dma_bufs negative fd=%d plane=%d", fds[i], i);
          err = __DRI_IMAGE_ERROR_BAD_ALLOC;
          goto exit;
       }
@@ -1501,8 +1507,11 @@ dri2_from_dma_bufs(struct dri_screen *screen,
                                        num_fds, whandles, flags,
                                        &err,
                                        loaderPrivate);
-   if (img == NULL)
+   if (img == NULL) {
+      mesa_loge("FCLFD: from_dma_bufs create failed fourcc=%#x %ux%u "
+                "stride=%u err=%u", fourcc, width, height, strides[0], err);
       goto exit;
+   }
 
    img->dri_fourcc = fourcc;
    img->dri_format = map->dri_format;

@@ -1745,9 +1745,8 @@ fd_resource_from_handle(struct pipe_screen *pscreen,
    if (screen->kgsl_dmabuf &&
        handle->modifier != DRM_FORMAT_MOD_LINEAR &&
        handle->modifier != DRM_FORMAT_MOD_INVALID) {
-      if (FD_DBG(LAYOUT))
-         mesa_loge("kgsl cannot import non-linear modifier %" PRIx64,
-                   handle->modifier);
+      mesa_loge("FCLFD: kgsl cannot import non-linear modifier %" PRIx64,
+                handle->modifier);
       goto fail;
    }
 
@@ -1755,8 +1754,11 @@ fd_resource_from_handle(struct pipe_screen *pscreen,
 
    struct fd_bo *bo = fd_screen_bo_from_handle(pscreen, handle);
    if (!bo) {
-      if (FD_DBG(LAYOUT))
-         mesa_loge("handle import failed for: %" PRSC_FMT, PRSC_ARGS(tmpl));
+      mesa_loge("FCLFD: handle import failed fmt=%s %ux%u stride=%u offset=%u "
+                "modifier=%" PRIx64 " handle_type=%d handle=%u",
+                util_format_short_name(tmpl->format), tmpl->width0,
+                tmpl->height0, handle->stride, handle->offset,
+                handle->modifier, handle->type, handle->handle);
       goto fail;
    }
 
@@ -1786,15 +1788,20 @@ fd_resource_from_handle(struct pipe_screen *pscreen,
    if (tmpl->target == PIPE_BUFFER) {
       fdl_layout_buffer(&rsc->layout, tmpl->width0);
    } else if (!screen->layout_resource_for_handle(rsc, handle)) {
-      if (FD_DBG(LAYOUT))
-         mesa_loge("layout failed for: %" PRSC_FMT, PRSC_ARGS(tmpl));
+      mesa_loge("FCLFD: layout failed fmt=%s %ux%u stride=%u offset=%u "
+                "modifier=%" PRIx64 " pitch0=%u aligned=%u pitchalign=%u",
+                util_format_short_name(tmpl->format), tmpl->width0,
+                tmpl->height0, handle->stride, handle->offset,
+                handle->modifier, rsc->layout.pitch0,
+                fd_resource_pitch(rsc, 0), rsc->layout.pitchalign);
       goto fail;
    }
 
    if (tmpl->target != PIPE_BUFFER && rsc->layout.pitch0 != handle->stride) {
-      if (FD_DBG(LAYOUT))
-         mesa_loge("invalid pitch (%u vs %u) for: %" PRSC_FMT, rsc->layout.pitch0,
-                   handle->stride, PRSC_ARGS(tmpl));
+      mesa_loge("FCLFD: invalid pitch %u vs %u for fmt=%s %ux%u",
+                rsc->layout.pitch0, handle->stride,
+                util_format_short_name(tmpl->format), tmpl->width0,
+                tmpl->height0);
       goto fail;
    }
 
