@@ -106,14 +106,14 @@ jobs:
           a = "                _mesa_glapi_tls_Context;\n"
           b = "                _mesa_glapi_tls_Dispatch;\n"
           assert a in ss and b in ss
-          ss = ss.replace(a, a + "                __emutls_v__mesa_glapi_tls_Context;\n", 1)
-          ss = ss.replace(b, b + "                __emutls_v__mesa_glapi_tls_Dispatch;\n", 1)
+          ss = ss.replace(a, a + "                __emutls_v._mesa_glapi_tls_Context;\n", 1)
+          ss = ss.replace(b, b + "                __emutls_v._mesa_glapi_tls_Dispatch;\n", 1)
           sym.write_text(ss)
           p = Path('src/gallium/targets/dri/meson.build')
           s = p.read_text()
           needle = "gallium_dri_ld_args = [cc.get_supported_link_arguments('-Wl,--default-symver')]\n"
           assert needle in s, 'meson needle not found'
-          add = needle + "gallium_dri_ld_args += ['-Wl,--undefined=__emutls_v__mesa_glapi_tls_Context', '-Wl,--undefined=__emutls_v__mesa_glapi_tls_Dispatch']\n"
+          add = needle + "gallium_dri_ld_args += ['-Wl,--undefined=__emutls_v._mesa_glapi_tls_Context', '-Wl,--undefined=__emutls_v._mesa_glapi_tls_Dispatch']\n"
           p.write_text(s.replace(needle, add, 1))
           g = Path('src/mesa/glapi/shared-glapi/meson.build')
           gs = g.read_text()
