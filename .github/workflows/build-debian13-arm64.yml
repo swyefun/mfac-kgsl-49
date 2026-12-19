@@ -29,7 +29,8 @@ jobs:
                 libx11-dev libxext-dev libxfixes-dev libx11-xcb-dev \
                 libxcb1-dev libxcb-dri2-0-dev libxcb-dri3-dev libxcb-glx0-dev \
                 libxcb-present-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev \
-                libxshmfence-dev libxrandr-dev
+                libxshmfence-dev libxrandr-dev libxxf86vm-dev \
+                libxrender-dev libxcb-keysyms1-dev
               # Mesa 27 needs meson >= 1.7; make sure we have a recent one
               python3 -m pip install --break-system-packages --upgrade "meson>=1.8"
               meson --version
