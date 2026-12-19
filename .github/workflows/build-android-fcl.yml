@@ -152,6 +152,17 @@ jobs:
           rm -rf stage-android
           DESTDIR="$PWD/stage-android" ninja -C build-android install
 
+      - name: Diagnose glapi symbols on failure
+        if: failure()
+        run: |
+          set -ux
+          TC=/opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin
+          ls -l build-android/src/mesa/glapi/shared-glapi/ || true
+          $TC/llvm-nm build-android/src/mesa/glapi/shared-glapi/libglapi.a.p/core.c.o | grep -i "glapi" | head -40 || true
+          $TC/llvm-nm build-android/src/mesa/glapi/shared-glapi/libglapi.a | grep -i "tls" | head -20 || true
+          $TC/llvm-readelf -sW build-android/src/mesa/glapi/shared-glapi/libglapi.a.p/core.c.o | grep -i "tls" | head -20 || true
+          grep -n "glapi_tls" build-android/src/gallium/targets/dri/dri.sym || true
+
       - name: Collect and inspect outputs
         run: |
           set -eux
