@@ -35,6 +35,21 @@ jobs:
             rm -f /tmp/ndk.zip
           fi
           /opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android27-clang --version
+          # NDK ships libz/zlib.h without a pkg-config file; provide a minimal pc shim for Meson
+          mkdir -p pcshim
+          find /opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/sysroot -name 'libz.so' | head -5
+          SYSROOT=/opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+          cat > pcshim/zlib.pc <<EOF
+          prefix=$SYSROOT/usr
+          includedir=\${prefix}/include
+          libdir=\${prefix}/lib
+          Name: zlib
+          Description: zlib compression library (NDK)
+          Version: 1.2.13
+          Libs: -lz
+          Cflags: -I\${includedir}
+          EOF
+          cat pcshim/zlib.pc
 
       - name: Write meson cross file
         run: |
@@ -62,7 +77,7 @@ jobs:
       - name: Build static libdrm for Android arm64
         run: |
           set -eux
-          export PKG_CONFIG_LIBDIR="$PWD/deps/lib/pkgconfig"
+          export PKG_CONFIG_LIBDIR="$PWD/pcshim:$PWD/deps/lib/pkgconfig"
           curl -fsSL https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz -o /tmp/libdrm.tar.xz
           tar -xJf /tmp/libdrm.tar.xz
           meson setup libdrm-build libdrm-2.4.133 \
@@ -79,7 +94,7 @@ jobs:
       - name: Configure & build Mesa (Android arm64, freedreno KGSL)
         run: |
           set -eux
-          export PKG_CONFIG_LIBDIR="$PWD/deps/lib/pkgconfig"
+          export PKG_CONFIG_LIBDIR="$PWD/pcshim:$PWD/deps/lib/pkgconfig"
           meson setup build-android . \
             --cross-file android-aarch64.ini \
             --wrap-mode=nofallback \
@@ -103,7 +118,6 @@ jobs:
             -Dllvm=disabled \
             -Dlibunwind=disabled \
             -Dzstd=disabled \
-            -Dzlib=disabled \
             -Dexpat=disabled \
             -Dxmlconfig=disabled \
             -Ddisplay-info=disabled \
