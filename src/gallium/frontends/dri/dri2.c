@@ -28,6 +28,7 @@
  *    <wallbraker@gmail.com> Chia-I Wu <olv@lunarg.com>
  */
 
+#include <stdio.h>
 #include "util/libdrm.h"
 #include "git_sha1.h"
 #include "GL/mesa_glinterop.h"
@@ -170,6 +171,14 @@ dri2_allocate_textures(struct dri_context *ctx,
    const __DRIimageLoaderExtension *image = screen->loader.image;
    /* Image specific variables */
    struct __DRIimageList images;
+   static int at_seq;
+   bool diag = at_seq < 12 || (at_seq % 60) == 0;
+
+   if (diag)
+      fprintf(stderr, "FCLFD: allocate_textures seq=%d statts=%u first=%d "
+              "mask=%#x\n", at_seq, statts_count,
+              statts_count ? (int)statts[0] : -1, drawable->stvis.buffer_mask);
+   at_seq++;
 
    /* Wait for glthread to finish because we can't use pipe_context from
     * multiple threads.
@@ -179,8 +188,15 @@ dri2_allocate_textures(struct dri_context *ctx,
    /* First get the buffers from the loader */
    assert(image);
    if (!dri_image_drawable_get_buffers(drawable, &images,
-                                       statts, statts_count))
+                                       statts, statts_count)) {
+      if (diag)
+         fprintf(stderr, "FCLFD: allocate_textures get_buffers failed\n");
       return;
+   }
+   if (diag)
+      fprintf(stderr, "FCLFD: allocate_textures images mask=%#x front=%p "
+              "back=%p\n", images.image_mask, (void *)images.front,
+              (void *)images.back);
 
    /* Second clean useless resources*/
 
@@ -246,6 +262,12 @@ dri2_allocate_textures(struct dri_context *ctx,
     */
    templ.width0 = drawable->w;
    templ.height0 = drawable->h;
+
+   if (diag)
+      fprintf(stderr, "FCLFD: allocate_textures bound w=%u h=%u "
+              "backtex=%p shared=%d\n", drawable->w, drawable->h,
+              (void *)drawable->textures[ST_ATTACHMENT_BACK_LEFT],
+              ctx->is_shared_buffer_bound);
 
    dri_drawable_allocate_msaa_textures(ctx, drawable, statts, statts_count,
                                        &templ);

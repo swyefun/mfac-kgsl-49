@@ -37,6 +37,7 @@
 #include "util/libdrm.h"
 #include <sys/system_properties.h>
 #include <drm-uapi/drm_fourcc.h>
+#include <hardware/gralloc.h>
 #include <sync/sync.h>
 #include <sys/types.h>
 
@@ -52,6 +53,55 @@
 #include "loader_dri_helper.h"
 #include "platform_android.h"
 #include "dri_util.h"
+
+#define FCLFD_DIAG(...)                                                        \
+   do {                                                                        \
+      fprintf(stderr, "FCLFD: " __VA_ARGS__);                                  \
+      fputc('\n', stderr);                                                     \
+      fflush(stderr);                                                          \
+   } while (0)
+
+static bool
+droid_fill_rgb_buffer_info(struct ANativeWindowBuffer *buf,
+                           struct u_gralloc_buffer_basic_info *info)
+{
+   int fourcc;
+   int bpp;
+
+   if (!buf->handle || buf->handle->numFds < 1 || buf->stride <= 0)
+      return false;
+
+   switch (buf->format) {
+   case HAL_PIXEL_FORMAT_RGBA_8888:
+      fourcc = DRM_FORMAT_ABGR8888;
+      bpp = 4;
+      break;
+   case HAL_PIXEL_FORMAT_RGBX_8888:
+   case HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED:
+      fourcc = DRM_FORMAT_XBGR8888;
+      bpp = 4;
+      break;
+   case HAL_PIXEL_FORMAT_BGRA_8888:
+      fourcc = DRM_FORMAT_ARGB8888;
+      bpp = 4;
+      break;
+   case HAL_PIXEL_FORMAT_RGB_565:
+      fourcc = DRM_FORMAT_RGB565;
+      bpp = 2;
+      break;
+   default:
+      return false;
+   }
+
+   memset(info, 0, sizeof(*info));
+   info->drm_fourcc = fourcc;
+   info->modifier = DRM_FORMAT_MOD_INVALID;
+   info->num_planes = 1;
+   info->fds[0] = buf->handle->data[0];
+   info->strides[0] = buf->stride * bpp;
+   info->offsets[0] = 0;
+   return true;
+}
 
 static struct dri_image *
 droid_create_image_from_buffer_info(
@@ -83,27 +133,67 @@ droid_create_image_from_native_buffer(struct _egl_display *disp,
       .pixel_stride = buf->stride,
    };
    struct dri_image *img = NULL;
+   bool direct_rgb = false;
+   static int img_seq;
+   int gr_ret;
 
-   if (u_gralloc_get_buffer_basic_info(dri2_dpy->gralloc, &gr_handle,
-                                       &buf_info)) {
-      mesa_loge("FCLFD: gralloc basic_info failed fmt=%#x %ux%u stride=%u "
-                "numFds=%d numInts=%d", buf->format, buf->width, buf->height,
-                buf->stride, buf->handle ? buf->handle->numFds : -1,
-                buf->handle ? buf->handle->numInts : -1);
-      return NULL;
+   gr_ret = u_gralloc_get_buffer_basic_info(dri2_dpy->gralloc, &gr_handle,
+                                            &buf_info);
+   if (gr_ret) {
+      if (droid_fill_rgb_buffer_info(buf, &buf_info)) {
+         direct_rgb = true;
+         mesa_loge("FCLFD: gralloc basic_info failed ret=%d fmt=%#x %ux%u "
+                   "stride=%u, using direct RGB import fourcc=%#x stride=%d",
+                   gr_ret, buf->format, buf->width, buf->height, buf->stride,
+                   buf_info.drm_fourcc, buf_info.strides[0]);
+         if (img_seq < 20)
+            FCLFD_DIAG("gralloc basic_info failed ret=%d fmt=%#x %ux%u "
+                       "stride=%u numFds=%d -> direct RGB fourcc=%#x stride=%d",
+                       gr_ret, buf->format, buf->width, buf->height,
+                       buf->stride,
+                       buf->handle ? buf->handle->numFds : -1,
+                       buf_info.drm_fourcc, buf_info.strides[0]);
+      } else {
+         mesa_loge("FCLFD: gralloc basic_info failed ret=%d fmt=%#x %ux%u "
+                   "stride=%u numFds=%d numInts=%d", gr_ret, buf->format,
+                   buf->width, buf->height, buf->stride,
+                   buf->handle ? buf->handle->numFds : -1,
+                   buf->handle ? buf->handle->numInts : -1);
+         if (img_seq < 20)
+            FCLFD_DIAG("gralloc basic_info failed ret=%d fmt=%#x %ux%u "
+                       "stride=%u numFds=%d numInts=%d", gr_ret, buf->format,
+                       buf->width, buf->height, buf->stride,
+                       buf->handle ? buf->handle->numFds : -1,
+                       buf->handle ? buf->handle->numInts : -1);
+         img_seq++;
+         return NULL;
+      }
    }
 
    if (getenv("DMD_VA_LOG"))
       mesa_loge("FCLFD: buffer fmt=%#x %ux%u stride=%u -> fourcc=%#x "
-                "modifier=%#llx planes=%d s0=%d fd0=%d off0=%d", buf->format,
-                buf->width, buf->height, buf->stride, buf_info.drm_fourcc,
-                (unsigned long long)buf_info.modifier, buf_info.num_planes,
-                buf_info.strides[0], buf_info.fds[0], buf_info.offsets[0]);
+                "modifier=%#llx planes=%d s0=%d fd0=%d off0=%d direct=%d",
+                buf->format, buf->width, buf->height, buf->stride,
+                buf_info.drm_fourcc, (unsigned long long)buf_info.modifier,
+                buf_info.num_planes, buf_info.strides[0], buf_info.fds[0],
+                buf_info.offsets[0], direct_rgb);
+   if (img_seq < 20)
+      FCLFD_DIAG("buffer fmt=%#x %ux%u stride=%u -> fourcc=%#x modifier=%#llx "
+                 "s0=%d fd0=%d direct=%d", buf->format, buf->width,
+                 buf->height, buf->stride, buf_info.drm_fourcc,
+                 (unsigned long long)buf_info.modifier, buf_info.strides[0],
+                 buf_info.fds[0], direct_rgb);
+   img_seq++;
 
    if (u_gralloc_get_buffer_color_info(dri2_dpy->gralloc, &gr_handle,
                                        &color_info)) {
-      mesa_loge("FCLFD: gralloc color_info failed fmt=%#x", buf->format);
-      return NULL;
+      if (direct_rgb) {
+         memset(&color_info, 0, sizeof(color_info));
+      } else {
+         mesa_loge("FCLFD: gralloc color_info failed fmt=%#x", buf->format);
+         FCLFD_DIAG("gralloc color_info failed fmt=%#x", buf->format);
+         return NULL;
+      }
    }
 
    img = droid_create_image_from_buffer_info(dri2_dpy, buf->width, buf->height,
@@ -113,6 +203,8 @@ droid_create_image_from_native_buffer(struct _egl_display *disp,
       if (getenv("DMD_VA_LOG"))
          mesa_loge("FCLFD: dma-buf import failed with modifier %#llx, "
                    "retrying as INVALID", (unsigned long long)buf_info.modifier);
+      FCLFD_DIAG("first dma-buf import failed modifier=%#llx, retry INVALID",
+                 (unsigned long long)buf_info.modifier);
       /* If dri driver is gallium virgl, real modifier info queried back from
        * CrOS info (and potentially mapper metadata if integrated later) cannot
        * get resolved and the buffer import will fail. Thus the fallback
@@ -124,10 +216,14 @@ droid_create_image_from_native_buffer(struct _egl_display *disp,
          dri2_dpy, buf->width, buf->height, &buf_info, &color_info, priv);
    }
 
-   if (!img && getenv("DMD_VA_LOG"))
+   if (!img) {
       mesa_loge("FCLFD: dma-buf import failed completely fmt=%#x %ux%u "
                 "stride=%u fourcc=%#x", buf->format, buf->width, buf->height,
                 buf->stride, buf_info.drm_fourcc);
+      FCLFD_DIAG("dma-buf import failed completely fmt=%#x %ux%u stride=%u "
+                 "fourcc=%#x", buf->format, buf->width, buf->height,
+                 buf->stride, buf_info.drm_fourcc);
+   }
 
    return img;
 }
@@ -471,6 +567,9 @@ update_buffers(struct dri2_egl_surface *dri2_surf)
 
    /* try to dequeue the next back buffer */
    if (!dri2_surf->buffer && !droid_window_dequeue_buffer(dri2_surf)) {
+      FCLFD_DIAG("dequeueBuffer failed (type=%d lost=%d window=%p)",
+                 dri2_surf->base.Type, dri2_surf->base.Lost,
+                 (void *)dri2_surf->window);
       _eglLog(_EGL_WARNING, "Could not dequeue buffer from native window");
       dri2_surf->base.Lost = EGL_TRUE;
       return -1;
@@ -527,6 +626,7 @@ get_back_bo(struct dri2_egl_surface *dri2_surf)
 
    if (dri2_surf->base.Type == EGL_WINDOW_BIT) {
       if (!dri2_surf->buffer) {
+         FCLFD_DIAG("get_back_bo: no native buffer");
          _eglLog(_EGL_WARNING, "Could not get native buffer");
          return -1;
       }
@@ -534,6 +634,10 @@ get_back_bo(struct dri2_egl_surface *dri2_surf)
       dri2_surf->dri_image_back =
          droid_create_image_from_native_buffer(disp, dri2_surf->buffer, NULL);
       if (!dri2_surf->dri_image_back) {
+         FCLFD_DIAG("get_back_bo: create DRI image failed for buffer %p "
+                    "fmt=%#x %ux%u stride=%u", (void *)dri2_surf->buffer,
+                    dri2_surf->buffer->format, dri2_surf->buffer->width,
+                    dri2_surf->buffer->height, dri2_surf->buffer->stride);
          _eglLog(_EGL_WARNING, "failed to create DRI image from FD");
          return -1;
       }
@@ -575,13 +679,22 @@ droid_image_get_buffers(struct dri_drawable *driDrawable, unsigned int format,
                         uint32_t buffer_mask, struct __DRIimageList *images)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
+   static int gb_seq;
 
    images->image_mask = 0;
    images->front = NULL;
    images->back = NULL;
 
-   if (update_buffers(dri2_surf) < 0)
+   if (gb_seq < 20)
+      FCLFD_DIAG("getBuffers mask=%#x type=%d size=%dx%d buffer=%p", buffer_mask,
+                 dri2_surf->base.Type, dri2_surf->base.Width,
+                 dri2_surf->base.Height, (void *)dri2_surf->buffer);
+   gb_seq++;
+
+   if (update_buffers(dri2_surf) < 0) {
+      FCLFD_DIAG("getBuffers: update_buffers failed");
       return 0;
+   }
 
    if (_eglSurfaceInSharedBufferMode(&dri2_surf->base)) {
       if (get_back_bo(dri2_surf) < 0)
@@ -609,8 +722,10 @@ droid_image_get_buffers(struct dri_drawable *driDrawable, unsigned int format,
    }
 
    if (buffer_mask & __DRI_IMAGE_BUFFER_BACK) {
-      if (get_back_bo(dri2_surf) < 0)
+      if (get_back_bo(dri2_surf) < 0) {
+         FCLFD_DIAG("getBuffers: get_back_bo failed");
          return 0;
+      }
 
       if (dri2_surf->dri_image_back) {
          images->back = dri2_surf->dri_image_back;
@@ -618,6 +733,10 @@ droid_image_get_buffers(struct dri_drawable *driDrawable, unsigned int format,
       }
    }
 
+   if (gb_seq <= 20)
+      FCLFD_DIAG("getBuffers ok image_mask=%#x front=%p back=%p",
+                 images->image_mask, (void *)images->front,
+                 (void *)images->back);
    return 1;
 }
 

@@ -28,6 +28,7 @@
  *
  */
 
+#include <stdio.h>
 #include "main/mtypes.h"
 #include "main/extensions.h"
 #include "main/context.h"
@@ -229,8 +230,16 @@ st_framebuffer_validate(struct gl_framebuffer *stfb,
    int32_t new_stamp;
 
    new_stamp = p_atomic_read(&stfb->drawable->stamp);
-   if (stfb->drawable_stamp == new_stamp)
+   if (stfb->drawable_stamp == new_stamp) {
+      static int skip_seq;
+      if (skip_seq < 8) {
+         fprintf(stderr, "FCLFD: stfb validate skipped (stamp=%d num_statts=%d "
+                 "Width=%u Height=%u)\n", new_stamp, stfb->num_statts,
+                 stfb->Width, stfb->Height);
+         skip_seq++;
+      }
       return;
+   }
 
    memset(textures, 0, stfb->num_statts * sizeof(textures[0]));
 
