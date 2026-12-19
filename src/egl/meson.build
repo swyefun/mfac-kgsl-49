@@ -165,6 +165,10 @@ else
   link_args_for_egl += ld_args_nodelete
 endif
 
+if host_machine.system() == 'android' and not with_glvnd
+  link_args_for_egl += ['-Wl,-soname,lib' + egl_lib_name + '.so']
+endif
+
 if with_ld_version_script
   if with_glvnd
     link_args_for_egl += [

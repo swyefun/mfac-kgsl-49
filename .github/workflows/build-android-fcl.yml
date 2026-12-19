@@ -166,7 +166,9 @@ jobs:
             -Dvulkan-drivers= \
             -Dglx=disabled \
             -Degl=enabled \
+            -Degl-lib-suffix=_fclfd \
             -Dgles2=enabled \
+            -Dgles-lib-suffix=_fclfd \
             -Dgles1=disabled \
             -Dopengl=true \
             -Dgbm=disabled \
@@ -191,29 +193,35 @@ jobs:
             -o stage-android/usr/local/lib/libglxshim_fclfd.so fcl-plugin/glxshim.c -ldl -llog
           # Android 10+ bionic export; make it a direct dependency of the renamed libEGL.
           "$TC/aarch64-linux-android27-clang" -shared -fPIC -O2 -Wl,-soname,libkgslcompat.so \
-            -o stage-android/usr/local/lib/libkgslcompat.so fcl-plugin/android_compat.c
-          # 1) libgallium_dri.so is built by Mesa without DT_SONAME (Mesa dlopens it by path).
-          #    We link libEGL/libGLESv2 against it, and Android's bionic loader only reuses an
-          #    already-loaded library by SONAME. Without this, dlopen(libEGL_fclfd.so) fails with
-          #    "library libgallium_dri.so not found" (masked by FCL's stale dlerror fallback).
-          patchelf --set-soname libgallium_dri.so stage-android/usr/local/lib/libgallium_dri.so
-          # 2) The FCL app process already has the Android system libEGL.so/libGLESv2.so/libglxshim.so
-          #    loaded. Give Mesa's copies unique SONAMEs/names so dlopen() cannot collide with them.
-          patchelf --set-soname libEGL_fclfd.so stage-android/usr/local/lib/libEGL.so
-          patchelf --add-needed libkgslcompat.so stage-android/usr/local/lib/libEGL.so
-          # 3) libhardware.so is a private platform library (not in public.libraries.txt), so the
-          #    Android 8.1 app linker namespace refuses to load it. hw_get_module is provided by
-          #    libkgslcompat (stub returning -ENOENT -> Mesa uses its ANativeWindow fallback).
-          patchelf --remove-needed libhardware.so stage-android/usr/local/lib/libEGL.so
-          mv stage-android/usr/local/lib/libEGL.so stage-android/usr/local/lib/libEGL_fclfd.so
-          patchelf --set-soname libGLESv2_fclfd.so stage-android/usr/local/lib/libGLESv2.so
-          mv stage-android/usr/local/lib/libGLESv2.so stage-android/usr/local/lib/libGLESv2_fclfd.so
+            -o stage-android/usr/local/lib/libkgslcompat.so fcl-plugin/android_compat.c -ldl -llog
+          # All names and SONAMEs are produced by the linker through Meson
+          # (-Degl-lib-suffix/-Dgles-lib-suffix + -Wl,-soname patches).  Do NOT
+          # run patchelf here: 0.18 rewrites .dynsym/.dynstr into a new PT_LOAD
+          # whose p_offset/p_vaddr are not page-congruent, and Android's linker
+          # maps the segment at the wrong offset, making dlopen fail.
+          ls -l stage-android/usr/local/lib/
           for f in libgallium_dri.so libEGL_fclfd.so libGLESv2_fclfd.so libkgslcompat.so libglxshim_fclfd.so; do
             echo "=== $f"
-            patchelf --print-soname "stage-android/usr/local/lib/$f"
-            patchelf --print-needed "stage-android/usr/local/lib/$f"
+            "$TC/llvm-readelf" -d "stage-android/usr/local/lib/$f" | grep -E 'NEEDED|SONAME' || true
             "$TC/llvm-nm" -D "stage-android/usr/local/lib/$f" | grep -E " (T|U) (hw_get_module|android_get_device_api_level)$" || true
           done
+          python3 - <<'PY'
+          import subprocess, sys
+          TC = "/opt/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          bad = False
+          for f in ["libgallium_dri.so", "libEGL_fclfd.so", "libGLESv2_fclfd.so", "libkgslcompat.so", "libglxshim_fclfd.so"]:
+              p = "stage-android/usr/local/lib/" + f
+              out = subprocess.check_output([TC, "-lW", p], text=True)
+              for line in out.splitlines():
+                  if line.strip().startswith("LOAD"):
+                      parts = line.split()
+                      off = int(parts[1], 16); vaddr = int(parts[2], 16)
+                      align = int(parts[-1], 16)
+                      if (off & 0xfff) != (vaddr & 0xfff):
+                          print("MISALIGNED PT_LOAD in", f, line); bad = True
+                      print(f"  {f}: LOAD off={off:#x} vaddr={vaddr:#x} align={align:#x} ok")
+          sys.exit(1 if bad else 0)
+          PY
 
       - name: Build FCL RendererPlugin v2 APK
         run: |

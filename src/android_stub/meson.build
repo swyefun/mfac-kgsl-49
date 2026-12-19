@@ -7,12 +7,23 @@ if with_android_stub
   endif
 
   foreach lib : lib_names
-    stub_libs += shared_library(
-      lib,
-      files(lib + '_stub.cpp'),
-      include_directories : inc_include,
-      install : false,
-    )
+    if lib == 'hardware'
+      # Link the hardware stub statically: libhardware.so is a private platform
+      # library and is not loadable from an Android app namespace. The stub is
+      # self-contained (returns -ENOENT), so no runtime dependency is needed.
+      stub_libs += static_library(
+        'hardware_stub',
+        files(lib + '_stub.cpp'),
+        include_directories : inc_include,
+      )
+    else
+      stub_libs += shared_library(
+        lib,
+        files(lib + '_stub.cpp'),
+        include_directories : inc_include,
+        install : false,
+      )
+    endif
   endforeach
 
   dep_android = declare_dependency(

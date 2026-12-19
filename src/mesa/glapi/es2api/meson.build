@@ -55,6 +55,11 @@ if with_platform_windows
   _es2_c_args += ['-D_GDI32_']
 endif
 
+_gles2_link_args = [ld_args_gc_sections, ld_args_apitrace]
+if host_machine.system() == 'android'
+  _gles2_link_args += ['-Wl,-soname,libGLESv2' + get_option('gles-lib-suffix') + '.so']
+endif
+
 gles2_def = custom_target(
   'gles2.def',
   input: 'gles2.def.in',
@@ -72,7 +77,7 @@ libgles2 = shared_library(
     gcc_lto_quirk,
   ],
   gnu_symbol_visibility : 'hidden',
-  link_args : [ld_args_gc_sections, ld_args_apitrace],
+  link_args : _gles2_link_args,
   include_directories : [inc_mesa, inc_src, inc_include],
   link_with : shared_glapi_lib,
   link_whole : es2_apitrace_link_whole,

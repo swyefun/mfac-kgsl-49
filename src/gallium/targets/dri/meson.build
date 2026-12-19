@@ -8,6 +8,11 @@
 
 gallium_dri_c_args = []
 gallium_dri_ld_args = [cc.get_supported_link_arguments('-Wl,--default-symver')]
+if with_platform_android
+  # libEGL/libGLESv2 link against libgallium_dri.so; bionic only reuses an
+  # already-dlopen'ed library by matching a non-empty DT_SONAME.
+  gallium_dri_ld_args += ['-Wl,-soname,libgallium_dri.so']
+endif
 gallium_dri_link_depends = []
 gallium_dri_drivers = []
 gallium_dri_link_with = []
