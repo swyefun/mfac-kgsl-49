@@ -355,6 +355,51 @@ droid_window_cancel_buffer(struct dri2_egl_surface *dri2_surf)
    close_in_fence_fd(dri2_surf);
 }
 
+
+/* System libEGL's eglCreateWindowSurface() calls native_window_api_connect()
+ * before invoking the vendor driver. We are loaded directly by FCL (no system
+ * libEGL wrapper), so we have to connect the BufferQueue producer ourselves,
+ * otherwise BufferQueueProducer::dequeueBuffer() returns NO_INIT (-19).
+ * Mirror the ABI-stable ANativeWindow prefix to call perform(). */
+struct fcl_anw_prefix {
+   struct android_native_base_t common;
+   const uint32_t flags;
+   const int minSwapInterval;
+   const int maxSwapInterval;
+   const float xdpi;
+   const float ydpi;
+   intptr_t oem[4];
+   int (*setSwapInterval)(struct ANativeWindow *, int);
+   int (*dequeueBuffer_DEPRECATED)(struct ANativeWindow *,
+                                   struct ANativeWindowBuffer **);
+   int (*lockBuffer_DEPRECATED)(struct ANativeWindow *,
+                                struct ANativeWindowBuffer *);
+   int (*queueBuffer_DEPRECATED)(struct ANativeWindow *,
+                                 struct ANativeWindowBuffer *);
+   int (*query)(const struct ANativeWindow *, int, int *);
+   int (*perform)(struct ANativeWindow *, int, ...);
+};
+
+#define FCLFD_NATIVE_WINDOW_API_CONNECT    13
+#define FCLFD_NATIVE_WINDOW_API_DISCONNECT 14
+#define FCLFD_NATIVE_WINDOW_API_EGL        1
+
+static int
+droid_window_api_connect(struct ANativeWindow *window)
+{
+   struct fcl_anw_prefix *anw = (struct fcl_anw_prefix *)window;
+   return anw->perform(window, FCLFD_NATIVE_WINDOW_API_CONNECT,
+                       FCLFD_NATIVE_WINDOW_API_EGL);
+}
+
+static int
+droid_window_api_disconnect(struct ANativeWindow *window)
+{
+   struct fcl_anw_prefix *anw = (struct fcl_anw_prefix *)window;
+   return anw->perform(window, FCLFD_NATIVE_WINDOW_API_DISCONNECT,
+                       FCLFD_NATIVE_WINDOW_API_EGL);
+}
+
 static bool
 droid_set_shared_buffer_mode(struct _egl_display *disp, struct _egl_surface *surf, bool mode)
 {
@@ -418,10 +463,21 @@ droid_create_surface(struct _egl_display *disp, EGLint type, struct _egl_config 
                           native_window))
       goto cleanup_surface;
 
+   bool api_connected = false;
+
    if (type == EGL_WINDOW_BIT) {
       int format;
       int buffer_count;
       int min_undequeued_buffers;
+      int cret = droid_window_api_connect(window);
+
+      FCLFD_DIAG("api_connect win=%p rc=%d", (void *)window, cret);
+      if (cret != 0) {
+         FCLFD_DIAG("api_connect failed (%s)", strerror(-cret));
+         _eglError(EGL_BAD_ALLOC, "droid_create_surface: api_connect");
+         goto cleanup_surface;
+      }
+      api_connected = true;
 
       format = ANativeWindow_getFormat(window);
       if (format < 0) {
@@ -521,6 +577,8 @@ droid_create_surface(struct _egl_display *disp, EGLint type, struct _egl_config 
    return &dri2_surf->base;
 
 cleanup_surface:
+   if (api_connected && window)
+      droid_window_api_disconnect(window);
    if (dri2_surf->color_buffers_count)
       free(dri2_surf->color_buffers);
    free(dri2_surf);
@@ -552,6 +610,11 @@ droid_destroy_surface(struct _egl_display *disp, struct _egl_surface *surf)
       if (dri2_surf->buffer)
          droid_window_cancel_buffer(dri2_surf);
 
+      if (dri2_surf->window) {
+         int dret = droid_window_api_disconnect(dri2_surf->window);
+         FCLFD_DIAG("api_disconnect win=%p rc=%d",
+                    (void *)dri2_surf->window, dret);
+      }
       ANativeWindow_release(dri2_surf->window);
    }
 
