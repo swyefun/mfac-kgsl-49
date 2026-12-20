@@ -258,11 +258,19 @@ close_in_fence_fd(struct dri2_egl_surface *dri2_surf)
 static EGLBoolean
 droid_window_dequeue_buffer(struct dri2_egl_surface *dri2_surf)
 {
-   int fence_fd;
-
-   if (ANativeWindow_dequeueBuffer(dri2_surf->window, &dri2_surf->buffer,
-                                   &fence_fd))
+   int fence_fd = -1;
+   int ret = ANativeWindow_dequeueBuffer(dri2_surf->window, &dri2_surf->buffer,
+                                         &fence_fd);
+   if (ret != 0) {
+      FCLFD_DIAG("dequeueBuffer rc=%d (%s) errno=%d win=%p "
+                 "win_fmt=%d win_size=%dx%d buf=%p",
+                 ret, strerror(-ret), errno, (void *)dri2_surf->window,
+                 ANativeWindow_getFormat(dri2_surf->window),
+                 ANativeWindow_getWidth(dri2_surf->window),
+                 ANativeWindow_getHeight(dri2_surf->window),
+                 (void *)dri2_surf->buffer);
       return EGL_FALSE;
+   }
 
    close_in_fence_fd(dri2_surf);
 
@@ -445,12 +453,38 @@ droid_create_surface(struct _egl_display *disp, EGLint type, struct _egl_config 
       if (format != dri2_conf->base.NativeVisualID) {
          _eglLog(_EGL_WARNING, "Native format mismatch: 0x%x != 0x%x", format,
                  dri2_conf->base.NativeVisualID);
+         FCLFD_DIAG("create_surface format mismatch: win_fmt=%#x "
+                    "config_visual=%#x -> force setBuffersGeometry",
+                    format, dri2_conf->base.NativeVisualID);
+         int sret = ANativeWindow_setBuffersGeometry(
+            window, 0, 0, dri2_conf->base.NativeVisualID);
+         FCLFD_DIAG("force setBuffersGeometry rc=%d new_win_fmt=%d", sret,
+                    ANativeWindow_getFormat(window));
       }
 
       ANativeWindow_query(window, ANATIVEWINDOW_QUERY_DEFAULT_WIDTH,
                           &dri2_surf->base.Width);
       ANativeWindow_query(window, ANATIVEWINDOW_QUERY_DEFAULT_HEIGHT,
                           &dri2_surf->base.Height);
+      FCLFD_DIAG("create_surface win=%p win_fmt=%#x config_visual=%#x "
+                 "min_undequeued=%d bufcount=%d default=%dx%d",
+                 (void *)window, format, dri2_conf->base.NativeVisualID,
+                 min_undequeued_buffers, buffer_count,
+                 dri2_surf->base.Width, dri2_surf->base.Height);
+      if (dri2_surf->base.Width <= 0 || dri2_surf->base.Height <= 0) {
+         int32_t aw = ANativeWindow_getWidth(window);
+         int32_t ah = ANativeWindow_getHeight(window);
+         int sret = ANativeWindow_setBuffersGeometry(
+            window, aw, ah, dri2_conf->base.NativeVisualID);
+         FCLFD_DIAG("default size is 0 -> setBuffersGeometry(%dx%d, fmt=%#x) "
+                    "rc=%d new_win_fmt=%d", aw, ah,
+                    dri2_conf->base.NativeVisualID, sret,
+                    ANativeWindow_getFormat(window));
+         if (aw > 0 && ah > 0) {
+            dri2_surf->base.Width = aw;
+            dri2_surf->base.Height = ah;
+         }
+      }
 
       dri2_surf->gralloc_usage =
          ((strcmp(dri2_dpy->driver_name, "kms_swrast") == 0) ||
@@ -461,7 +495,9 @@ droid_create_surface(struct _egl_display *disp, EGLint type, struct _egl_config 
       if (dri2_surf->base.ActiveRenderBuffer == EGL_SINGLE_BUFFER)
          dri2_surf->gralloc_usage |= dri2_dpy->front_rendering_usage;
 
-      if (ANativeWindow_setUsage(window, dri2_surf->gralloc_usage)) {
+      int uret = ANativeWindow_setUsage(window, dri2_surf->gralloc_usage);
+      FCLFD_DIAG("setUsage usage=%#x rc=%d", dri2_surf->gralloc_usage, uret);
+      if (uret) {
          _eglError(EGL_BAD_NATIVE_WINDOW, "droid_create_surface");
          goto cleanup_surface;
       }
