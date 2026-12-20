@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <vndk/window.h>
 #include <vndk/hardware_buffer.h>
 
@@ -58,6 +59,25 @@ int32_t
 ANativeWindow_getFormat(ANativeWindow *window)
 {
    return 0;
+}
+
+int32_t
+ANativeWindow_getWidth(ANativeWindow *window)
+{
+   return 0;
+}
+
+int32_t
+ANativeWindow_getHeight(ANativeWindow *window)
+{
+   return 0;
+}
+
+int32_t
+ANativeWindow_setBuffersGeometry(ANativeWindow *window, int32_t width,
+                                 int32_t height, int32_t format)
+{
+   return -ENOSYS;
 }
 
 int
